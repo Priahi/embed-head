@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Lint
+        run: ruff check
+      - name: Type check
+        run: mypy
+      - name: Unit tests
+        run: python -m pytest
+      - name: CLI smoke
+        run: |
+          embed-head --help
+          embed-head fit --help
+          embed-head predict --help
+          embed-head evaluate --help
+          embed-head compare --help
+          embed-head sources
+          embed-head fixture --output /tmp/embed-head-samples.parquet --n 64 --dim 4
+          embed-head fit \
+            --embeddings /tmp/embed-head-samples.parquet \
+            --head logistic \
+            --cv spatial-blocks \
+            --n-splits 3 \
+            --block-size 250 \
+            --calibrate none \
+            --model /tmp/embed-head-model.npz \
+            --report /tmp/embed-head-report.json
+          embed-head predict \
+            --embeddings /tmp/embed-head-samples.parquet \
+            --model /tmp/embed-head-model.npz \
+            --output /tmp/embed-head-predictions.parquet
+          python -c "import numpy as np; z=np.load('/tmp/embed-head-model.npz', allow_pickle=False); assert 'meta' in z.files"
+      - name: Package
+        run: |
+          python -m build
+          twine check dist/*
